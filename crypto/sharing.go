@@ -302,17 +302,28 @@ func (mach *OlmMachine) PushSecretToDevice(ctx context.Context, deviceID id.Devi
 	if keys[id.XSUsageMaster].Key != own.MasterKey || keys[id.XSUsageSelfSigning].Key != own.SelfSigningKey {
 		return fmt.Errorf("own cross-signing keys missing or changed")
 	}
-	signed, err := mach.CryptoStore.IsKeySignedBy(ctx, user, own.SelfSigningKey, user, own.MasterKey)
+	if err = mach.checkOwnerSignatures(ctx, &peer, own.MasterKey, own.SelfSigningKey); err != nil {
+		return err
+	}
+	return mach.SendEncryptedToDevice(ctx, &peer, event.ToDeviceSecretPush, event.Content{Parsed: event.SecretPushEventContent{Name: name, Secret: secret}})
+}
+
+func (mach *OlmMachine) checkOwnerSignatures(ctx context.Context, peer *id.Device, master, self id.Ed25519) error {
+	user := peer.UserID
+	if self == "" || master == "" {
+		return fmt.Errorf("missing owner keys")
+	}
+	signed, err := mach.CryptoStore.IsKeySignedBy(ctx, user, self, user, master)
 	if err != nil {
 		return fmt.Errorf("check self-signing key signature: %w", err)
 	} else if !signed {
 		return fmt.Errorf("self-signing key is not signed by own master key")
 	}
-	signed, err = mach.CryptoStore.IsKeySignedBy(ctx, user, peer.SigningKey, user, own.SelfSigningKey)
+	signed, err = mach.CryptoStore.IsKeySignedBy(ctx, user, peer.SigningKey, user, self)
 	if err != nil {
 		return fmt.Errorf("check device signature: %w", err)
 	} else if !signed {
-		return fmt.Errorf("device %q is not signed by own self-signing key", deviceID)
+		return fmt.Errorf("device %q is not signed by own self-signing key", peer.DeviceID)
 	}
-	return mach.SendEncryptedToDevice(ctx, &peer, event.ToDeviceSecretPush, event.Content{Parsed: event.SecretPushEventContent{Name: name, Secret: secret}})
+	return nil
 }

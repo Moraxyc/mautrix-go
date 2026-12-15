@@ -15,6 +15,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"maunium.net/go/mautrix/crypto/attachment"
 	"maunium.net/go/mautrix/crypto/olm"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -23,6 +24,74 @@ import (
 type RoomKeyBundle struct {
 	RoomKeys []*ExportedSession                   `json:"room_keys,omitempty"`
 	Withheld []*event.RoomKeyWithheldEventContent `json:"withheld,omitempty"`
+}
+
+func (mach *OlmMachine) BuildRoomKeyBundle(ctx context.Context, room id.RoomID) (*RoomKeyBundle, error) {
+	b := &RoomKeyBundle{}
+	rows := mach.CryptoStore.GetGroupSessionsForRoom(ctx, room)
+	if rows == nil {
+		return b, nil
+	}
+	sessions, err := rows.AsList()
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sessions {
+		if s.RoomID != room {
+			return nil, errors.New("unexpected session room")
+		}
+		if s.SharedHistory == nil || !*s.SharedHistory {
+			b.Withheld = append(b.Withheld, &event.RoomKeyWithheldEventContent{RoomID: room, Algorithm: id.AlgorithmMegolmV1, SessionID: s.ID(), SenderKey: s.SenderKey, Code: event.RoomKeyWithheldHistoryNotShared})
+			continue
+		}
+		k, err := s.export()
+		if err != nil {
+			return nil, err
+		}
+		k.ForwardingChains = nil
+		k.SharedHistory = nil
+		b.RoomKeys = append(b.RoomKeys, k)
+	}
+	return b, nil
+}
+
+func (mach *OlmMachine) SendRoomKeyBundle(ctx context.Context, room id.RoomID, user id.UserID) error {
+	b, err := mach.BuildRoomKeyBundle(ctx, room)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	file := attachment.NewEncryptedFile()
+	upload, err := mach.Client.UploadBytes(ctx, file.Encrypt(raw), "application/octet-stream")
+	if err != nil {
+		return err
+	}
+	content := event.Content{Parsed: &event.RoomKeyBundleEventContent{RoomID: room, File: event.EncryptedFileInfo{URL: upload.ContentURI.CUString(), EncryptedFile: *file}}}
+	devices, err := mach.FetchKeys(ctx, []id.UserID{user}, true)
+	if err != nil {
+		return err
+	}
+	keys, err := mach.CryptoStore.GetCrossSigningKeys(ctx, user)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for did, d := range devices[user] {
+		if d == nil || d.Deleted || d.UserID != user || d.DeviceID != did || did == "" || did == "*" || d.Trust < id.TrustStateUnset {
+			continue
+		}
+		if err = mach.checkOwnerSignatures(ctx, d, keys[id.XSUsageMaster].Key, keys[id.XSUsageSelfSigning].Key); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err = mach.SendEncryptedToDevice(ctx, d, event.ToDeviceRoomKeyBundle, content); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (mach *OlmMachine) receiveRoomKeyBundle(ctx context.Context, evt *DecryptedOlmEvent, content *event.RoomKeyBundleEventContent) {

@@ -10,6 +10,36 @@ import (
 	"testing"
 )
 
+func TestBundleSharing(t *testing.T) {
+	m := newMachine(t, "@bob:test")
+	ctx := t.Context()
+	const room id.RoomID = "!room:test"
+	for _, flag := range []*bool{nil, new(false), new(true)} {
+		out, err := olm.NewOutboundGroupSession()
+		require.NoError(t, err)
+		s, err := NewInboundGroupSession("curve", "ed", room, out.Key(), 0, 0, flag, false)
+		require.NoError(t, err)
+		require.NoError(t, m.CryptoStore.PutGroupSession(ctx, s))
+	}
+	b, err := m.BuildRoomKeyBundle(ctx, room)
+	require.NoError(t, err)
+	require.Len(t, b.RoomKeys, 1)
+	require.Nil(t, b.RoomKeys[0].SharedHistory)
+	require.Nil(t, b.RoomKeys[0].ForwardingChains)
+	require.Len(t, b.Withheld, 2)
+	for _, w := range b.Withheld {
+		require.Equal(t, event.RoomKeyWithheldHistoryNotShared, w.Code)
+		require.NotEqual(t, b.RoomKeys[0].SessionID, w.SessionID)
+	}
+	d := &id.Device{UserID: "@alice:test", Trust: id.TrustStateVerified, SigningKey: "ed"}
+	check := func() error { return m.checkOwnerSignatures(ctx, d, "master", "self") }
+	require.Error(t, check())
+	require.NoError(t, m.CryptoStore.PutSignature(ctx, d.UserID, "ed", d.UserID, "self", "sig"))
+	require.Error(t, check())
+	require.NoError(t, m.CryptoStore.PutSignature(ctx, d.UserID, "self", d.UserID, "master", "sig"))
+	require.NoError(t, check())
+}
+
 func TestDelayedRoomKeyBundle(t *testing.T) {
 	m := newMachine(t, "@bob:test")
 	ctx := t.Context()

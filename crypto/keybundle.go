@@ -33,7 +33,7 @@ func (mach *OlmMachine) receiveRoomKeyBundle(ctx context.Context, evt *Decrypted
 		return
 	}
 	if mach.OnRoomKeyBundle != nil {
-		mach.OnRoomKeyBundle(ctx, content)
+		mach.OnRoomKeyBundle(ctx, evt, content)
 	} else {
 		zerolog.Ctx(ctx).Debug().
 			Stringer("room_id", content.RoomID).
@@ -58,6 +58,7 @@ func (mach *OlmMachine) DownloadRoomKeyBundle(ctx context.Context, content *even
 	stream := content.File.DecryptStream(resp.Body)
 	err = json.UnmarshalRead(stream, &bundle)
 	if err != nil {
+		_ = stream.Close()
 		return nil, fmt.Errorf("failed to decode room key bundle: %w", err)
 	}
 	err = stream.Close()
@@ -142,14 +143,38 @@ func (mach *OlmMachine) ImportRoomKeyFromBundle(
 }
 
 func (mach *OlmMachine) ImportRoomKeyBundle(ctx context.Context, evt *DecryptedOlmEvent, bundle *RoomKeyBundle) {
-	for _, withheld := range bundle.Withheld {
-		mach.HandleRoomKeyWithheld(ctx, withheld)
-	}
-	for _, sess := range bundle.RoomKeys {
-		_, err := mach.ImportRoomKeyFromBundle(ctx, evt, sess)
-		if err != nil {
-			zerolog.Ctx(ctx).Err(err).Stringer("session_id", sess.SessionID).
-				Msg("Failed to import key from bundle")
+	content, ok := evt.Content.Parsed.(*event.RoomKeyBundleEventContent)
+	if ok {
+		if err := mach.ImportRoomKeyBundleFrom(ctx, evt.Sender, evt.SenderKey, content.RoomID, bundle); err != nil {
+			zerolog.Ctx(ctx).Err(err).Msg("Failed to store bundle sessions")
 		}
 	}
+}
+
+// ImportRoomKeyBundleFrom imports a previously authenticated bundle. Only storage failures need retrying.
+func (mach *OlmMachine) ImportRoomKeyBundleFrom(ctx context.Context, sender id.UserID, key id.SenderKey, room id.RoomID, bundle *RoomKeyBundle) error {
+	evt := &DecryptedOlmEvent{Sender: sender, SenderKey: key, Content: event.Content{Parsed: &event.RoomKeyBundleEventContent{RoomID: room}}}
+	for _, wh := range bundle.Withheld {
+		if wh != nil && wh.RoomID == room {
+			mach.HandleRoomKeyWithheld(ctx, wh)
+		}
+	}
+	config, err := mach.StateStore.GetEncryptionEvent(ctx, room)
+	if err != nil {
+		return err
+	}
+	for _, sess := range bundle.RoomKeys {
+		if sess == nil || sess.RoomID != room {
+			continue
+		}
+		igs, err := mach.ImportRoomKeyFromBundleWithoutSaving(sess, evt, config)
+		if err != nil {
+			zerolog.Ctx(ctx).Err(err).Stringer("session_id", sess.SessionID).Msg("Invalid key in bundle")
+			continue
+		}
+		if err = mach.StoreGroupSession(ctx, igs); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -68,7 +68,7 @@ type OlmMachine struct {
 	// Optional callback which is called when we save a session to store
 	SessionReceived func(context.Context, id.RoomID, id.SessionID, uint32)
 	AllowKeyShare   func(context.Context, *id.Device, event.RequestedKeyInfo) *KeyShareRejection
-	OnRoomKeyBundle func(context.Context, *event.RoomKeyBundleEventContent)
+	OnRoomKeyBundle func(context.Context, *DecryptedOlmEvent, *event.RoomKeyBundleEventContent)
 	// Callback for MSC4385 secret pushes from other devices of our own user. Secret pushes are ignored if unset.
 	SecretPushReceiver   func(context.Context, *DecryptedOlmEvent, *event.SecretPushEventContent)
 	NeedsUnwedgeCallback func(context.Context, id.UserID, id.SenderKey)

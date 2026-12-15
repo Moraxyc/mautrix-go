@@ -271,3 +271,48 @@ func (mach *OlmMachine) PushSecret(ctx context.Context, name id.Secret) error {
 	log.Debug().Int("device_count", len(messages)).Msg("Pushed secret to devices")
 	return nil
 }
+
+// PushSecretToDevice sends the caller-validated secret via MSC4385 to one
+// cross-signed device of our own user, without re-reading the secret from storage.
+func (mach *OlmMachine) PushSecretToDevice(ctx context.Context, deviceID id.DeviceID, name id.Secret, secret string) error {
+	if name == "" || name == id.SecretXSMaster || secret == "" {
+		return fmt.Errorf("cannot push an empty secret or the master key")
+	}
+	if deviceID == "" || deviceID == "*" || deviceID == mach.Client.DeviceID {
+		return fmt.Errorf("invalid secret push target %q", deviceID)
+	}
+	user := mach.Client.UserID
+	device, err := mach.CryptoStore.GetDevice(ctx, user, deviceID)
+	if err != nil {
+		return fmt.Errorf("get secret push target: %w", err)
+	}
+	if device == nil || device.Deleted || device.DeviceID != deviceID || device.UserID != user || device.Trust < id.TrustStateUnset {
+		return fmt.Errorf("missing or blocked own device %q", deviceID)
+	}
+	peer := *device
+	// SAS can mark a device locally verified before either signature is available.
+	if mach.CrossSigningKeys == nil {
+		return fmt.Errorf("no local cross-signing identity")
+	}
+	own := mach.CrossSigningKeys.PublicKeys()
+	keys, err := mach.CryptoStore.GetCrossSigningKeys(ctx, user)
+	if err != nil {
+		return fmt.Errorf("get own cross-signing keys: %w", err)
+	}
+	if keys[id.XSUsageMaster].Key != own.MasterKey || keys[id.XSUsageSelfSigning].Key != own.SelfSigningKey {
+		return fmt.Errorf("own cross-signing keys missing or changed")
+	}
+	signed, err := mach.CryptoStore.IsKeySignedBy(ctx, user, own.SelfSigningKey, user, own.MasterKey)
+	if err != nil {
+		return fmt.Errorf("check self-signing key signature: %w", err)
+	} else if !signed {
+		return fmt.Errorf("self-signing key is not signed by own master key")
+	}
+	signed, err = mach.CryptoStore.IsKeySignedBy(ctx, user, peer.SigningKey, user, own.SelfSigningKey)
+	if err != nil {
+		return fmt.Errorf("check device signature: %w", err)
+	} else if !signed {
+		return fmt.Errorf("device %q is not signed by own self-signing key", deviceID)
+	}
+	return mach.SendEncryptedToDevice(ctx, &peer, event.ToDeviceSecretPush, event.Content{Parsed: event.SecretPushEventContent{Name: name, Secret: secret}})
+}

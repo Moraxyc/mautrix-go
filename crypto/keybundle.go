@@ -183,7 +183,7 @@ func (mach *OlmMachine) ImportRoomKeyFromBundleWithoutSaving(
 		MaxAge:        maxAge.Milliseconds(),
 		MaxMessages:   maxMessages,
 		SharedHistory: new(true),
-		KeySource:     id.KeySourceForward,
+		KeySource:     id.KeySourceBundle,
 		SourceUser:    evt.Sender,
 	}, nil
 }

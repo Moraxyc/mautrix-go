@@ -72,7 +72,7 @@ func TestDelayedRoomKeyBundle(t *testing.T) {
 		}
 		require.NotNil(t, in)
 		require.True(t, *in.SharedHistory)
-		require.Equal(t, id.KeySourceForward, in.KeySource)
+		require.Equal(t, id.KeySourceBundle, in.KeySource)
 		require.Equal(t, evt.Sender, in.SourceUser)
 		require.Equal(t, []string{"curve"}, in.ForwardingChains)
 	}

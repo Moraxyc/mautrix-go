@@ -68,7 +68,7 @@ func (source KeySource) Int() int {
 		return 90
 	case KeySourceImport:
 		return 80
-	case KeySourceForward:
+	case KeySourceForward, KeySourceBundle:
 		return 50
 	default:
 		return 0
@@ -80,6 +80,7 @@ const (
 	KeySourceBackup  KeySource = "backup"
 	KeySourceImport  KeySource = "import"
 	KeySourceForward KeySource = "forward"
+	KeySourceBundle  KeySource = "bundle"
 )
 
 // BackupVersion is an arbitrary string that identifies a server side key backup.

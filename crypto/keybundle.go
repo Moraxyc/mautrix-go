@@ -55,6 +55,9 @@ func (mach *OlmMachine) BuildRoomKeyBundle(ctx context.Context, room id.RoomID) 
 	return b, nil
 }
 
+var ErrNoEligibleBundleDevices = errors.New("no eligible devices for room key bundle")
+
+// SendRoomKeyBundle succeeds if at least one eligible device was sent the bundle.
 func (mach *OlmMachine) SendRoomKeyBundle(ctx context.Context, room id.RoomID, user id.UserID) error {
 	b, err := mach.BuildRoomKeyBundle(ctx, room)
 	if err != nil {
@@ -78,18 +81,29 @@ func (mach *OlmMachine) SendRoomKeyBundle(ctx context.Context, room id.RoomID, u
 	if err != nil {
 		return err
 	}
+	sent := false
 	var errs []error
 	for did, d := range devices[user] {
 		if d == nil || d.Deleted || d.UserID != user || d.DeviceID != did || did == "" || did == "*" || d.Trust < id.TrustStateUnset {
 			continue
 		}
 		if err = mach.checkOwnerSignatures(ctx, d, keys[id.XSUsageMaster].Key, keys[id.XSUsageSelfSigning].Key); err != nil {
-			errs = append(errs, err)
+			if !errors.Is(err, errNotOwnerSigned) {
+				errs = append(errs, err)
+			}
 			continue
 		}
 		if err = mach.SendEncryptedToDevice(ctx, d, event.ToDeviceRoomKeyBundle, content); err != nil {
 			errs = append(errs, err)
+		} else {
+			sent = true
 		}
+	}
+	if sent {
+		return nil
+	}
+	if len(errs) == 0 {
+		return ErrNoEligibleBundleDevices
 	}
 	return errors.Join(errs...)
 }

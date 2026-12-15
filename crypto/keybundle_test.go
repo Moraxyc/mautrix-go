@@ -33,9 +33,9 @@ func TestBundleSharing(t *testing.T) {
 	}
 	d := &id.Device{UserID: "@alice:test", Trust: id.TrustStateVerified, SigningKey: "ed"}
 	check := func() error { return m.checkOwnerSignatures(ctx, d, "master", "self") }
-	require.Error(t, check())
+	require.ErrorIs(t, check(), errNotOwnerSigned)
 	require.NoError(t, m.CryptoStore.PutSignature(ctx, d.UserID, "ed", d.UserID, "self", "sig"))
-	require.Error(t, check())
+	require.ErrorIs(t, check(), errNotOwnerSigned)
 	require.NoError(t, m.CryptoStore.PutSignature(ctx, d.UserID, "self", d.UserID, "master", "sig"))
 	require.NoError(t, check())
 }

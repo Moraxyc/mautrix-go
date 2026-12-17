@@ -45,8 +45,8 @@ type Account interface {
 	//	}
 	OneTimeKeys() (map[string]id.Curve25519, error)
 
-	// MarkKeysAsPublished marks the current set of one time keys as being
-	// published.
+	// MarkKeysAsPublished marks the current set of one time keys and the
+	// current fallback key as being published.
 	MarkKeysAsPublished()
 
 	// MaxNumberOfOneTimeKeys returns the largest number of one time keys this
@@ -57,6 +57,21 @@ type Account interface {
 	// number of keys stored by this Account exceeds MaxNumberOfOneTimeKeys
 	// then the old keys are discarded.
 	GenOneTimeKeys(num uint) error
+
+	// GenFallbackKey generates a new fallback key. The current fallback key,
+	// if any, becomes the previous one and stays usable for incoming sessions
+	// until ForgetOldFallbackKey is called. An earlier previous key is lost.
+	GenFallbackKey() error
+
+	// FallbackKeyUnpublished returns the public part of the current fallback
+	// key if it hasn't been marked as published yet, as a map from key id to
+	// base64-encoded Curve25519 key. The map is empty otherwise.
+	// MarkKeysAsPublished also marks the current fallback key as published.
+	FallbackKeyUnpublished() (map[string]id.Curve25519, error)
+
+	// ForgetOldFallbackKey forgets the previous fallback key, so that incoming
+	// sessions can no longer be created with it.
+	ForgetOldFallbackKey()
 
 	// NewOutboundSession creates a new out-bound session for sending messages to a
 	// given curve25519 identityKey and oneTimeKey.  Returns error on failure.  If the

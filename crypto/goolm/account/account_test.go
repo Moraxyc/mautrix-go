@@ -41,12 +41,16 @@ func TestAccount(t *testing.T) {
 	otks, err := firstAccount.OneTimeKeys()
 	assert.NoError(t, err)
 	assert.Len(t, otks, 2)
-	assert.Len(t, firstAccount.FallbackKeyUnpublished(), 1)
+	unpublished, err := firstAccount.FallbackKeyUnpublished()
+	assert.NoError(t, err)
+	assert.Len(t, unpublished, 1)
 
 	// Now, publish the key and make sure that they are published
 	firstAccount.MarkKeysAsPublished()
 
-	assert.Len(t, firstAccount.FallbackKeyUnpublished(), 0)
+	unpublished, err = firstAccount.FallbackKeyUnpublished()
+	assert.NoError(t, err)
+	assert.Len(t, unpublished, 0)
 	assert.Len(t, firstAccount.FallbackKey(), 1)
 	otks, err = firstAccount.OneTimeKeys()
 	assert.NoError(t, err)
@@ -241,7 +245,8 @@ func TestFallbackKey(t *testing.T) {
 	assert.NoError(t, err)
 	err = accountB.GenFallbackKey()
 	assert.NoError(t, err)
-	fallBackKeys := accountB.FallbackKeyUnpublished()
+	fallBackKeys, err := accountB.FallbackKeyUnpublished()
+	assert.NoError(t, err)
 	var fallbackKey id.Curve25519
 	for _, fbKey := range fallBackKeys {
 		fallbackKey = fbKey

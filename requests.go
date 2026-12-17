@@ -290,6 +290,8 @@ func (otk *OneTimeKey) MarshalJSONTo(enc *jsontext.Encoder) error {
 type ReqUploadKeys struct {
 	DeviceKeys  *DeviceKeys             `json:"device_keys,omitzero"`
 	OneTimeKeys map[id.KeyID]OneTimeKey `json:"one_time_keys,omitempty"`
+	// FallbackKeys replaces the device's fallback key for each algorithm (MSC2732, spec v1.2).
+	FallbackKeys map[id.KeyID]OneTimeKey `json:"fallback_keys,omitempty"`
 }
 
 type ReqKeysSignatures struct {

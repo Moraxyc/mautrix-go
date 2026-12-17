@@ -264,12 +264,12 @@ func (a *Account) FallbackKeyJSON() ([]byte, error) {
 
 // FallbackKeyUnpublished returns the public part of the current fallback key of the Account only if it is unpublished.
 // The returned data is a map with the mapping of key id to base64-encoded Curve25519 key.
-func (a *Account) FallbackKeyUnpublished() map[string]id.Curve25519 {
+func (a *Account) FallbackKeyUnpublished() (map[string]id.Curve25519, error) {
 	keys := make(map[string]id.Curve25519)
 	if a.NumFallbackKeys >= 1 && !a.CurrentFallbackKey.Published {
 		keys[a.CurrentFallbackKey.KeyIDEncoded()] = a.CurrentFallbackKey.Key.PublicKey.B64Encoded()
 	}
-	return keys
+	return keys, nil
 }
 
 //FallbackKeyUnpublishedJSON returns the public part of the current fallback key, only if it is unpublished, of the Account as a JSON string.
@@ -284,7 +284,7 @@ func (a *Account) FallbackKeyUnpublished() map[string]id.Curve25519 {
 */
 func (a *Account) FallbackKeyUnpublishedJSON() ([]byte, error) {
 	res := make(map[string]map[string]id.Curve25519)
-	fbk := a.FallbackKeyUnpublished()
+	fbk, _ := a.FallbackKeyUnpublished()
 	res["curve25519"] = fbk
 	return json.Marshal(res)
 }
